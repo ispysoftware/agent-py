@@ -1,11 +1,12 @@
 """Tests to verify the agent module."""
 
+import asyncio
 import unittest
 
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
-from agent import AgentError
+from agent import AgentConnectionError, AgentError
 from agent import a
 
 STATUS = {
@@ -41,9 +42,10 @@ class TestAgent(unittest.TestCase):
 class TestAgentServer(unittest.IsolatedAsyncioTestCase):
     """Tests against a local server that answers like Agent DVR."""
 
-    async def _client(self, response):
-        async def handler(request):
-            return web.json_response(response)
+    async def _client(self, response=None, handler=None):
+        if handler is None:
+            async def handler(request):
+                return web.json_response(response)
 
         app = web.Application()
         app.router.add_get("/command.cgi", handler)
@@ -73,3 +75,36 @@ class TestAgentServer(unittest.IsolatedAsyncioTestCase):
             await client.update()
 
         self.assertFalse(client.is_available)
+
+    async def test_timeout_while_reading_body(self):
+        """Verifies a server that stalls mid-response times out."""
+        async def stall(request):
+            response = web.StreamResponse(
+                headers={"Content-Type": "application/json"}
+            )
+            await response.prepare(request)
+            await response.write(b'{"armed": ')
+            await asyncio.sleep(5)
+            return response
+
+        client = await self._client(handler=stall)
+
+        with self.assertRaises(AgentConnectionError):
+            await client._agent_request(
+                'get', 'command.cgi?cmd=getStatus', timeout=0.5
+            )
+        self.assertFalse(client.is_available)
+
+    async def test_profile_name_is_encoded(self):
+        """Verifies profile names reach the server intact."""
+        received = []
+
+        async def handler(request):
+            received.append(request.query.get("name"))
+            return web.json_response({})
+
+        client = await self._client(handler=handler)
+
+        await client.set_active_profile("Night & Day+1")
+
+        self.assertEqual(["Night & Day+1"], received)

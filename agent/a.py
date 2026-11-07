@@ -1,7 +1,7 @@
 """An API Client to interact with Agent."""
 import logging
 from typing import List, Optional
-from urllib.parse import urljoin
+from urllib.parse import quote, urljoin
 from .exceptions import AgentConnectionError, AgentError
 
 import aiohttp
@@ -54,12 +54,19 @@ class Agent:
 			"Accept": "application/json, text/plain, */*",
 		}
 
+		# Read the body inside the timeout too: a server that stalls after
+		# sending its headers would otherwise hang the caller.
 		try:
 			async with asyncio.timeout(timeout):
 				response = await self._session.request(
 					"GET", urljoin(self._server_url, api_url), json=None, headers=headers,
 				)
 				response.raise_for_status()
+				content_type = response.headers.get("Content-Type", "")
+				if "application/json" in content_type:
+					json = await response.json()
+				else:
+					text = await response.text()
 		except asyncio.TimeoutError as exception:
 			self.disconnected = datetime.now()
 			self._conFailed = True
@@ -79,18 +86,15 @@ class Agent:
 				"Error occurred while communicating with Agent DVR server"
 			) from exception
 
-		content_type = response.headers.get("Content-Type", "")
 		if "application/json" not in content_type:
 			self.disconnected = datetime.now()
 			self._conFailed = True
 
-			text = await response.text()
 			raise AgentError(
 				"Unexpected response from the Agent DVR server",
 				{"Content-Type": content_type, "response": text},
 			)
 
-		json = await response.json()
 		if json.get('error') is not None:
 			#error from Agent - Server is still available
 			raise AgentError(
@@ -131,7 +135,7 @@ class Agent:
 
 	async def set_active_profile(self, profile_name):
 		"""Set the Agent profile to the given id."""
-		await self.get_state('command.cgi?cmd=setProfileByName&name={0}'.format(profile_name))
+		await self.get_state('command.cgi?cmd=setProfileByName&name={0}'.format(quote(profile_name, safe='')))
 
 	async def arm(self):
 		"""Arm Agent."""
