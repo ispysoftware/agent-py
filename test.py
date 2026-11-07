@@ -67,5 +67,5 @@ async def Test (url):
 
 	print("end")
 
-loop = asyncio.get_event_loop()
-loop.run_until_complete(Test("http://localhost:8090/"))
+if __name__ == "__main__":
+	asyncio.run(Test("http://localhost:8090/"))
