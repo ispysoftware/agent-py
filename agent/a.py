@@ -148,8 +148,13 @@ class Agent:
 
 	@property
 	def is_available(self) -> bool:
-		"""Indicate if this Agent service is currently available."""
-		return not self._conFailed
+		"""Indicate if this Agent service is currently available.
+
+		False until update() has read the server's status: a server that
+		refuses the request (for example with Protect API on) answers with
+		an error and leaves name, unique and the rest unset.
+		"""
+		return not self._conFailed and bool(self._raw_result)
 
 	@property
 	def name(self) -> str:
